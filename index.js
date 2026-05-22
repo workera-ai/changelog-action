@@ -42,6 +42,7 @@ function buildSubject({
   const prs = [];
   let output = subject;
   if (writeToFile) {
+    const authorLine = author ? ` by [@${author}](${authorUrl})` : "";
     if (hasPR) {
       const prMatch = subject.match(rePrEnding);
       const msgOnly = subject.slice(0, prMatch[0].length * -1);
@@ -49,21 +50,23 @@ function buildSubject({
         prs.push(prId);
         return `[#${prId}](https://github.com/${owner}/${repo}/pull/${prId})`;
       });
-      output += `*(PR [#${prMatch[1]}](https://github.com/${owner}/${repo}/pull/${prMatch[1]}) by [@${author}](${authorUrl}))*`;
+      output += `*(PR [#${prMatch[1]}](https://github.com/${owner}/${repo}/pull/${prMatch[1]})${authorLine})*`;
     } else {
       output = subject.replace(rePrId, (m, prId) => {
         return `[#${prId}](https://github.com/${owner}/${repo}/pull/${prId})`;
       });
-      output += ` *(commit by [@${author}](${authorUrl}))*`;
+      if (author) {
+        output += ` *(commit by [@${author}](${authorUrl}))*`;
+      }
     }
   } else {
     if (hasPR) {
       output = subject.replace(rePrEnding, (m, prId) => {
         prs.push(prId);
-        return `*(PR #${prId} by @${author})*`;
+        return author ? `*(PR #${prId} by @${author})*` : `*(PR #${prId})*`;
       });
     } else {
-      output = `${subject} *(commit by @${author})*`;
+      output = author ? `${subject} *(commit by @${author})*` : subject;
     }
   }
   //Add shortcut link
@@ -216,8 +219,8 @@ async function main() {
         ...cAst,
         sha: commit.sha,
         url: commit.html_url,
-        author: commit.author.login,
-        authorUrl: commit.author.html_url,
+        author: _.get(commit, "author.login"),
+        authorUrl: _.get(commit, "author.html_url"),
       });
       for (const note of cAst.notes) {
         if (note.title === "BREAKING CHANGE") {
@@ -225,8 +228,8 @@ async function main() {
             sha: commit.sha,
             url: commit.html_url,
             subject: cAst.subject,
-            author: commit.author.login,
-            authorUrl: commit.author.html_url,
+            author: _.get(commit, "author.login"),
+            authorUrl: _.get(commit, "author.html_url"),
             text: note.text,
           });
         }
@@ -241,8 +244,8 @@ async function main() {
           subject: commit.commit.message,
           sha: commit.sha,
           url: commit.html_url,
-          author: commit.author.login,
-          authorUrl: commit.author.html_url,
+          author: _.get(commit, "author.login"),
+          authorUrl: _.get(commit, "author.html_url"),
         });
         core.info(
           `[OK] Commit ${commit.sha} with invalid type, falling back to other - ${commit.commit.message}`
@@ -392,12 +395,23 @@ async function main() {
             "repository.pullRequest.closingIssuesReferences.nodes"
           );
           for (const relIssue of relIssues) {
-            changesFile.push(
-              `  - :arrow_lower_right: *${relIssuePrefix} issue [#${relIssue.number}](${relIssue.url}) opened by [@${relIssue.author.login}](${relIssue.author.url})*`
-            );
-            changesVar.push(
-              `  - :arrow_lower_right: *${relIssuePrefix} issue #${relIssue.number} opened by @${relIssue.author.login}*`
-            );
+            const relAuthorLogin = _.get(relIssue, "author.login");
+            const relAuthorUrl = _.get(relIssue, "author.url");
+            if (relAuthorLogin) {
+              changesFile.push(
+                `  - :arrow_lower_right: *${relIssuePrefix} issue [#${relIssue.number}](${relIssue.url}) opened by [@${relAuthorLogin}](${relAuthorUrl})*`
+              );
+              changesVar.push(
+                `  - :arrow_lower_right: *${relIssuePrefix} issue #${relIssue.number} opened by @${relAuthorLogin}*`
+              );
+            } else {
+              changesFile.push(
+                `  - :arrow_lower_right: *${relIssuePrefix} issue [#${relIssue.number}](${relIssue.url})*`
+              );
+              changesVar.push(
+                `  - :arrow_lower_right: *${relIssuePrefix} issue #${relIssue.number}*`
+              );
+            }
           }
         }
       }
